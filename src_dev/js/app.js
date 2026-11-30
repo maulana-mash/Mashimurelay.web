@@ -58,15 +58,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  const escapeHtml = function(str) {
-    if (str === null || str === undefined) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  };
+  const escapeHtml = window.escapeHtml;
 
   const svgEl = document.getElementById('circuitSvg');
   const alertBanner = document.getElementById('shortCircuitAlert');
@@ -111,6 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
       toastNotification.className = 'toast-notification';
     }, 2800);
   }
+  window.showToast = showToast;
   const paletteContainer = document.getElementById('paletteContainer');
   const searchInput = document.getElementById('paletteSearch');
   const btnTogglePalette = document.getElementById('btnTogglePalette');
@@ -2091,7 +2084,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <td style="padding: 7px 10px; text-align: center; font-weight: 700; color: var(--accent-primary); font-family: monospace;">${escapeHtml(sub.presensi_no || '-')}</td>
         <td style="padding: 7px 10px; font-weight: 600; color: var(--text-primary);">
           ${escapeHtml(sub.student_name || 'Siswa')}
-          ${sub.revision && sub.revision > 1 ? `<span style="background: rgba(245, 158, 11, 0.18); color: var(--accent-warning); border: 1px solid rgba(245, 158, 11, 0.4); padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; margin-left: 6px; vertical-align: middle;">Revisi ${sub.revision}</span>` : ''}
+          ${sub.revision && sub.revision > 1 ? `<span style="background: rgba(245, 158, 11, 0.18); color: var(--accent-warning); border: 1px solid rgba(245, 158, 11, 0.4); padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; margin-left: 6px; vertical-align: middle;">Revisi ${escapeHtml(sub.revision)}</span>` : ''}
         </td>
         <td style="padding: 7px 10px; text-align: center; color: var(--text-secondary); font-size: 11px; font-family: monospace;">${escapeHtml(sub.timestamp || '-')}</td>
         <td style="padding: 7px 10px; text-align: center;">
@@ -2526,6 +2519,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function playEasterEggBgm(trackUrl) {
+    if (!window.TauriBridge || !window.TauriBridge.isTauri()) return;
     if (activeEasterEggTrack === trackUrl && activeEasterEggAudio && !activeEasterEggAudio.paused) {
       return;
     }
@@ -2756,11 +2750,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (activeEncycloCategory === 'all' && SECRET_DEV_TRIGGERS.has(query)) {
       grid.appendChild(createDevEasterEggCard());
       count++;
-      playEasterEggBgm('assets/sounds/secret_dev_bgm.m4a');
+      if (window.TauriBridge && window.TauriBridge.isTauri()) {
+        playEasterEggBgm('assets/sounds/secret_dev_bgm.m4a');
+      }
     } else if (activeEncycloCategory === 'all' && SECRET_LOVER_TRIGGERS.has(query)) {
       grid.appendChild(createSpecialLoverEasterEggCard());
       count++;
-      playEasterEggBgm('assets/sounds/special_lover_bgm.m4a');
+      if (window.TauriBridge && window.TauriBridge.isTauri()) {
+        playEasterEggBgm('assets/sounds/special_lover_bgm.m4a');
+      }
     } else {
       stopEasterEggBgm(true);
     }
@@ -3051,21 +3049,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!canvasContextMenu) return;
     canvasContextMenu.innerHTML = '';
 
-    const escapeHtml = (str) => {
-      if (str === null || str === undefined) return '';
-      return String(str)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    };
-
     if (type === 'ELEMENT') {
       const elem = data;
       const compDef = (typeof COMPONENTS_DATA !== 'undefined' && COMPONENTS_DATA[elem.svgData]) ? COMPONENTS_DATA[elem.svgData] : {};
       const isTextComp = (elem.svgData === 'text');
       const isLocked = Boolean(elem.locked);
-      const isTimerCoil = ['coilDelayOn', 'coilDelayOff', 'coilDelayOnOff', 'coilFlasher'].includes(elem.svgData);
+      const isTimerCoil = ['coilDelayOn', 'coilDelayOff', 'coilDelayOnOff', 'coilFlasher', 'flasher'].includes(elem.svgData);
 
       // Header
       const header = document.createElement('div');
@@ -3132,7 +3121,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (isTimerCoil) {
         let timerLabel = 'Timer (s)';
-        if (elem.svgData === 'coilFlasher') timerLabel = 'Flash (s)';
+        if (elem.svgData === 'coilFlasher' || elem.svgData === 'flasher') timerLabel = 'Flash (s)';
         else if (elem.svgData === 'coilDelayOff') timerLabel = 'Off-Delay';
         else if (elem.svgData === 'coilDelayOn') timerLabel = 'Preset (s)';
 
@@ -3676,8 +3665,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (isAutoSaveEnabled) {
         if (autoSaveDebounceTimer) clearTimeout(autoSaveDebounceTimer);
         autoSaveDebounceTimer = setTimeout(() => {
-          if (projectManager) {
-            projectManager.autoSaveCurrent();
+          if (projectManager && projectManager.autoSaveCurrent()) {
             hasUnsavedChanges = false;
           }
         }, 1200);
@@ -3797,10 +3785,10 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (isEarthNow) {
           showAlert('status-short-circuit', 'ARUS BOCOR!', '<strong>ARUS BOCOR TANAH!</strong> Fasa terhubung ke PE/GND — periksa isolasi', false);
         } else if (trippedEarth.length > 0) {
-          const tags = trippedEarth.join(', ');
+          const tags = trippedEarth.map(escapeHtml).join(', ');
           showAlert('status-fuse-blown', 'ELCB/RCCB TRIP!', `<strong>ELCB/RCCB TRIP (${tags})!</strong> Arus bocor ke tanah terdeteksi`, true);
         } else if (trippedShort.length > 0) {
-          const tags = trippedShort.join(', ');
+          const tags = trippedShort.map(escapeHtml).join(', ');
           showAlert('status-fuse-blown', 'BREAKER TRIP!', `<strong>BREAKER TRIP (${tags})!</strong> Hubung singkat terdeteksi — periksa rangkaian`, true);
         } else if (isFuseNow) {
           showAlert('status-fuse-blown', 'FUSE BLOWN!', '<strong>FUSE TERPUTUS!</strong> Matikan simulasi & perbaiki di properti', true);
@@ -4219,8 +4207,8 @@ document.addEventListener('DOMContentLoaded', () => {
             ${elements.map(el => {
               const comp = COMPONENTS_DATA[el.svgData] || {};
               return `<div style="display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border-color);">
-                <span style="color: var(--accent-primary); font-weight: 600;">${el.tag || 'Tanpa Tag'}</span>
-                <span style="color: var(--text-muted);">${comp.name || el.svgData}</span>
+                <span style="color: var(--accent-primary); font-weight: 600;">${escapeHtml(el.tag || 'Tanpa Tag')}</span>
+                <span style="color: var(--text-muted);">${escapeHtml(comp.name || el.svgData)}</span>
               </div>`;
             }).join('')}
           </div>
@@ -4293,7 +4281,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (item.type === 'ElectricalElement') {
       const compDef = COMPONENTS_DATA[item.svgData] || {};
-      const isTimerCoil = ['coilDelayOn', 'coilDelayOff', 'coilDelayOnOff', 'coilFlasher'].includes(item.svgData) ||
+      const isTimerCoil = ['coilDelayOn', 'coilDelayOff', 'coilDelayOnOff', 'coilFlasher', 'flasher'].includes(item.svgData) ||
         (!!compDef.timerType && compDef.timerType !== 'flashLight' && compDef.timerType !== 'phase' && item.svgData !== 'lampBlink');
       const isTextComp = (item.svgData === 'text');
 
@@ -4303,7 +4291,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const curStateChangeover = !!stored;
 
       let timerLabel = 'Timer Preset (Detik)';
-      if (item.svgData === 'coilFlasher') timerLabel = 'Interval Kedip / Flash (Detik)';
+      if (item.svgData === 'coilFlasher' || item.svgData === 'flasher') timerLabel = 'Interval Kedip / Flash (Detik)';
       else if (item.svgData === 'coilDelayOff') timerLabel = 'Off-Delay (Detik)';
       else if (item.svgData === 'coilDelayOn') timerLabel = 'On-Delay Preset (Detik)';
 
@@ -4313,17 +4301,17 @@ document.addEventListener('DOMContentLoaded', () => {
         ${isSim ? `<div class="prop-sim-lock-banner" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 7px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 6px;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg> Simulasi Berjalan (Mode Baca Saja)</div>` : ''}
         <div class="prop-group">
           <label class="prop-label">Component</label>
-          <div style="font-weight: 700; font-size: 13px; color: var(--accent-primary);">${compDef.name || item.svgData}</div>
-          <div style="font-size: 11px; color: var(--text-muted);">${item.svgData}.svg</div>
+          <div style="font-weight: 700; font-size: 13px; color: var(--accent-primary);">${escapeHtml(compDef.name || item.svgData)}</div>
+          <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(item.svgData)}.svg</div>
         </div>
         ${!isTextComp ? `
         <div class="prop-group">
           <label class="prop-label">Tag (Identifier)</label>
-          <input type="text" id="propTag" class="prop-input" value="${item.tag || ''}" placeholder="e.g. -KM1, -S1" ${isSim ? 'readonly data-sim-locked="true" style="opacity: 0.6; cursor: not-allowed;"' : ''} />
+          <input type="text" id="propTag" class="prop-input" value="${escapeHtml(item.tag || '')}" placeholder="e.g. -KM1, -S1" ${isSim ? 'readonly data-sim-locked="true" style="opacity: 0.6; cursor: not-allowed;"' : ''} />
         </div>` : ''}
         <div class="prop-group">
           <label class="prop-label">${isTextComp ? 'Isi Teks (Text Content)' : 'Comment'}</label>
-          <input type="text" id="propComment" class="prop-input" value="${item.comment || ''}" placeholder="${isTextComp ? 'Tulis teks di sini...' : 'e.g. Main Contactor'}" ${isSim ? 'readonly data-sim-locked="true" style="opacity: 0.6; cursor: not-allowed;"' : ''} />
+          <input type="text" id="propComment" class="prop-input" value="${escapeHtml(item.comment || '')}" placeholder="${isTextComp ? 'Tulis teks di sini...' : 'e.g. Main Contactor'}" ${isSim ? 'readonly data-sim-locked="true" style="opacity: 0.6; cursor: not-allowed;"' : ''} />
         </div>
         ${isTextComp ? `
         <div class="prop-group">
@@ -4471,9 +4459,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 return `
                   <div class="terminal-tag-row" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
                     <span style="font-size: 11px; color: var(--text-secondary); font-family: monospace; min-width: 80px;">
-                      Pin ${i} <span style="font-size: 9px; opacity: 0.7; padding: 1px 4px; background: rgba(255,255,255,0.06); border-radius: 3px;">${nodeTypeLabel}</span>
+                      Pin ${i} <span style="font-size: 9px; opacity: 0.7; padding: 1px 4px; background: rgba(255,255,255,0.06); border-radius: 3px;">${escapeHtml(nodeTypeLabel)}</span>
                     </span>
-                    <input type="text" class="prop-input terminal-tag-input" data-node-idx="${i}" value="${currentTag}" maxlength="8" placeholder="${n.tag || '-'}" style="width: 72px; text-align: center; font-weight: 700; font-family: monospace; color: #38bdf8; padding: 3px 6px; border-radius: 4px;" ${isSim ? 'disabled' : ''}>
+                    <input type="text" class="prop-input terminal-tag-input" data-node-idx="${i}" value="${escapeHtml(currentTag)}" maxlength="8" placeholder="${escapeHtml(n.tag || '-')}" style="width: 72px; text-align: center; font-weight: 700; font-family: monospace; color: #38bdf8; padding: 3px 6px; border-radius: 4px;" ${isSim ? 'disabled' : ''}>
                   </div>
                 `;
               }).join('')}
@@ -4770,14 +4758,14 @@ document.addEventListener('DOMContentLoaded', () => {
         ${isSim ? `<div class="prop-sim-lock-banner" style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fca5a5; padding: 7px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 700; margin-bottom: 12px; display: flex; align-items: center; gap: 6px;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg> Simulasi Berjalan (Mode Baca Saja)</div>` : ''}
         <div class="prop-group">
           <label class="prop-label">Wire Connection</label>
-          <div style="font-weight: 700; font-size: 13px; color: var(--accent-primary);">Wire #${item.id}</div>
+          <div style="font-weight: 700; font-size: 13px; color: var(--accent-primary);">Wire #${escapeHtml(item.id)}</div>
           <div style="font-size: 11px; color: var(--text-secondary); margin-top: 4px;">
-            ${name1} (pin ${item.idNode1}) → ${name2} (pin ${item.idNode2})
+            ${escapeHtml(name1)} (pin ${escapeHtml(item.idNode1)}) → ${escapeHtml(name2)} (pin ${escapeHtml(item.idNode2)})
           </div>
         </div>
         <div class="prop-group">
           <label class="prop-label">Center Channel Offset (px)</label>
-          <input type="number" step="30" id="propWireCenter" class="prop-input" value="${item.margins ? item.margins.center : 0}" ${isSim ? 'readonly data-sim-locked="true" style="opacity: 0.6; cursor: not-allowed;"' : ''} />
+          <input type="number" step="30" id="propWireCenter" class="prop-input" value="${escapeHtml(item.margins ? item.margins.center : 0)}" ${isSim ? 'readonly data-sim-locked="true" style="opacity: 0.6; cursor: not-allowed;"' : ''} />
         </div>
         <div style="display: flex; gap: 8px; margin-top: 16px;">
           <button id="btnInspDeleteWire" class="btn btn-danger" ${isSim ? 'data-sim-locked="true" style="flex: 1; opacity: 0.5; cursor: not-allowed;"' : 'style="flex: 1;"'}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 4px;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>Delete Wire</button>
@@ -4871,7 +4859,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Direct Save to Workspace (Local Project Persistence)
   function quickSaveProject() {
     if (projectManager) {
-      projectManager.autoSaveCurrent(true);
+      if (!projectManager.autoSaveCurrent(true)) return;
       hasUnsavedChanges = false;
       const p = projectManager.getActiveProject();
       showToast(`Sirkuit "${p ? p.name : 'Sirkuit'}" berhasil disimpan ke lembar kerja!`, true);
@@ -5337,7 +5325,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       card.innerHTML = `
         <div class="project-card-header">
-          <div class="project-title" title="Klik untuk mengubah nama sirkuit"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 5px; flex-shrink: 0;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>${p.name} <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-left: 4px; opacity: 0.6;"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg></div>
+          <div class="project-title" title="Klik untuk mengubah nama sirkuit"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-right: 5px; flex-shrink: 0;"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>${escapeHtml(p.name)} <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: -1px; margin-left: 4px; opacity: 0.6;"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg></div>
           ${isActive ? `<span class="project-badge-active">AKTIF</span>` : ''}
         </div>
         <div class="project-meta">
@@ -5381,8 +5369,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       card.querySelector('.btn-save-project').addEventListener('click', () => {
-        if (projectManager) {
-          projectManager.saveProject(p.id);
+        if (projectManager && projectManager.saveProject(p.id)) {
           renderProjectGrid();
           showToast(`Lembar kerja "${p.name}" berhasil disimpan!`, true);
         }
@@ -5549,8 +5536,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // Periodic Auto-Save Every 15 Seconds (Hanya saat Auto-Save AKTIF)
   setInterval(() => {
     if (isAutoSaveEnabled && projectManager && !canvas.isSimulating) {
-      projectManager.autoSaveCurrent();
-      hasUnsavedChanges = false;
+      if (projectManager.autoSaveCurrent()) {
+        hasUnsavedChanges = false;
+      }
     }
   }, 15000);
 
@@ -5622,10 +5610,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isBypassingExitGuard) return;
     if (isAutoSaveEnabled) {
       if (projectManager && !canvas.isSimulating) {
-        projectManager.autoSaveCurrent();
+        if (projectManager.autoSaveCurrent()) {
+          hasUnsavedChanges = false;
+        }
       }
-      hasUnsavedChanges = false;
-    } else if (hasUnsavedChanges) {
+    }
+    if (hasUnsavedChanges) {
       e.preventDefault();
       e.returnValue = '';
       return '';
@@ -5641,7 +5631,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showUnsavedChangesModal({
           onSave: async () => {
             if (canvas && canvas.isSimulating) canvas.stopSimulation();
-            if (projectManager) projectManager.autoSaveCurrent(true);
+            if (projectManager && !projectManager.autoSaveCurrent(true)) return;
             hasUnsavedChanges = false;
             isBypassingExitGuard = true;
             window.location.reload();
@@ -5655,9 +5645,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       } else if (isAutoSaveEnabled && hasUnsavedChanges) {
         if (projectManager && !canvas.isSimulating) {
-          projectManager.autoSaveCurrent();
+          if (projectManager.autoSaveCurrent()) {
+            hasUnsavedChanges = false;
+          }
         }
-        hasUnsavedChanges = false;
       }
     }
   });
@@ -5670,7 +5661,7 @@ document.addEventListener('DOMContentLoaded', () => {
         showUnsavedChangesModal({
           onSave: async () => {
             if (canvas && canvas.isSimulating) canvas.stopSimulation();
-            if (projectManager) projectManager.autoSaveCurrent(true);
+            if (projectManager && !projectManager.autoSaveCurrent(true)) return;
             hasUnsavedChanges = false;
             isBypassingExitGuard = true;
             await new Promise(r => setTimeout(r, 45));
@@ -5689,7 +5680,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
       } else {
         if (isAutoSaveEnabled && hasUnsavedChanges && projectManager) {
-          projectManager.autoSaveCurrent();
+          if (!projectManager.autoSaveCurrent()) return;
           await new Promise(r => setTimeout(r, 45));
         }
         isBypassingExitGuard = true;
@@ -5700,12 +5691,44 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Android QR Modal Handlers (Null-safe)
+  // Android QR Modal Handlers (Dynamic URL & QR Code)
   const btnQr = document.getElementById('btnQr');
   const modalQr = document.getElementById('modalQr');
   const btnCloseQr = document.getElementById('btnCloseQr');
   if (btnQr && modalQr) {
     btnQr.addEventListener('click', () => {
+      const targetUrl = window.location.href;
+      const urlBox = document.getElementById('qrAndroidUrlBox') || modalQr.querySelector('.qr-url-box');
+      if (urlBox) urlBox.textContent = targetUrl;
+
+      const qrAndroidCanvas = document.getElementById('qrAndroidAccessCanvas');
+      if (typeof qrcode !== 'undefined' && qrAndroidCanvas) {
+        try {
+          const qr = qrcode(0, 'M');
+          qr.addData(targetUrl);
+          qr.make();
+          const moduleCount = qr.getModuleCount();
+          const margin = 2;
+          const totalModules = moduleCount + margin * 2;
+          const cellSize = Math.max(3, Math.floor(200 / totalModules));
+          const actualSize = cellSize * totalModules;
+          qrAndroidCanvas.width = actualSize;
+          qrAndroidCanvas.height = actualSize;
+          const ctx = qrAndroidCanvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, actualSize, actualSize);
+          ctx.fillStyle = '#0f172a';
+          for (let r = 0; r < moduleCount; r++) {
+            for (let c = 0; c < moduleCount; c++) {
+              if (qr.isDark(r, c)) {
+                ctx.fillRect((c + margin) * cellSize, (r + margin) * cellSize, cellSize, cellSize);
+              }
+            }
+          }
+        } catch (err) {
+          console.warn('Failed to render Android access QR:', err);
+        }
+      }
       showModal(modalQr);
     });
   }

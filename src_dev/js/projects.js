@@ -17,31 +17,20 @@ class MashimurelayProjectManager {
   }
 
   init() {
-    // Aggressively clean up legacy storage keys completely so old workspace projects are purged
+    // Clean up legacy v1 storage keys once
     try {
       localStorage.removeItem('mashimurelay_projects_v1');
       localStorage.removeItem('mashimurelay_active_project_id_v1');
       localStorage.removeItem('mashimurelay_projects');
-      localStorage.removeItem('mashimurelay_projects_v1');
-      localStorage.removeItem('mashimurelay_active_project_id_v1');
     } catch (e) {
       console.warn('Storage purge warning:', e);
     }
 
     this.loadFromStorage();
 
-    // Filter out any legacy or corrupted projects from earlier versions
-    const legacyPatterns = [
-      /dol\s*starter/i,
-      /lampu\s*sign/i,
-      /hazard/i,
-      /motor\s*starter/i,
-      /rangakaian_sederhana__demo__\d+/i
-    ];
-    this.projects = this.projects.filter(p => {
-      if (!p || !p.name) return false;
-      return !legacyPatterns.some(pattern => pattern.test(p.name));
-    });
+    this.projects = Array.isArray(this.projects)
+      ? this.projects.filter(p => p && p.name)
+      : [];
 
     if (this.projects.length === 0) {
       this.initDefaultProjects();
@@ -106,8 +95,19 @@ class MashimurelayProjectManager {
   saveToStorage() {
     try {
       localStorage.setItem(STORAGE_KEY_PROJECTS, JSON.stringify(this.projects));
+      return true;
     } catch (e) {
       console.warn('Failed to save projects to storage:', e);
+      const isQuota = e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
+      if (typeof globalThis !== 'undefined' && typeof globalThis.showToast === 'function') {
+        globalThis.showToast(
+          isQuota
+            ? 'Penyimpanan browser penuh! Ekspor sirkuit ke .smrl atau hapus proyek lama.'
+            : 'Gagal menyimpan sirkuit ke penyimpanan browser.',
+          false
+        );
+      }
+      return false;
     }
   }
 
@@ -117,18 +117,18 @@ class MashimurelayProjectManager {
 
   // Auto-save current canvas state into active project
   autoSaveCurrent(force = false) {
-    if (!this.canvas || !this.activeProjectId) return;
-    if (this.canvas.isReviewMode) return; // Strict guard: never auto-save student review tabs
+    if (!this.canvas || !this.activeProjectId) return false;
+    if (this.canvas.isReviewMode) return false; // Strict guard: never auto-save student review tabs
     const isAutoSaveOn = localStorage.getItem('mashimurelay_autosave_enabled') !== 'false';
-    if (!isAutoSaveOn && !force) return;
+    if (!isAutoSaveOn && !force) return false;
 
     const proj = this.projects.find(p => p.id === this.activeProjectId);
-    if (!proj) return;
+    if (!proj) return false;
 
     proj.circuit = this.canvas.getCircuitJson();
     proj.itemCount = (proj.circuit && proj.circuit.data) ? proj.circuit.data.length : 0;
     proj.updatedAt = new Date().toISOString();
-    this.saveToStorage();
+    return this.saveToStorage();
   }
 
   // Save specific project into internal storage
@@ -143,8 +143,7 @@ class MashimurelayProjectManager {
     }
     proj.itemCount = (proj.circuit && proj.circuit.data) ? proj.circuit.data.length : 0;
     proj.updatedAt = new Date().toISOString();
-    this.saveToStorage();
-    return true;
+    return this.saveToStorage();
   }
 
   // Load a specific project into canvas
@@ -363,8 +362,8 @@ class MashimurelayProjectManager {
         try {
           circuitObj = JSON.parse(fileData.content);
         } catch (e) {
-          if (typeof importCircuitFromLegacyTxt === 'function') {
-            circuitObj = importCircuitFromLegacyTxt(fileData.content);
+          if (typeof parseLegacyCircuitTxt === 'function') {
+            circuitObj = parseLegacyCircuitTxt(fileData.content);
           }
         }
         if (circuitObj) {

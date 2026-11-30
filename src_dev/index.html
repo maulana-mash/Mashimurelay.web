@@ -362,7 +362,7 @@
     </div>
   </div>
 
-  <!-- Modal for Android QR Access -->
+  <!-- START:modalQr -->
   <div id="modalQr" class="modal-overlay" style="display: none;">
     <div class="modal-content">
       <div class="modal-header">
@@ -374,31 +374,21 @@
       </div>
       <div class="modal-body">
         <p style="margin-bottom: 12px; color: var(--text-secondary); font-size: 13px;">
-          Scan QR Code di bawah menggunakan kamera HP Android / Google Lens (pastikan HP terhubung ke Wi-Fi yang sama):
+          Scan QR Code di bawah menggunakan kamera HP Android / Google Lens untuk membuka Mashimurelay langsung di perangkat seluler:
         </p>
         <div style="text-align: center; margin: 16px 0;">
-          <img src="assets/qr_android.png" alt="Scan QR Code" style="width: 200px; height: 200px; border-radius: 10px; border: 3px solid #3b82f6; background: #fff; padding: 6px;" />
+          <canvas id="qrAndroidAccessCanvas" style="width: 200px; height: 200px; border-radius: 10px; border: 3px solid #3b82f6; background: #fff; padding: 6px; box-sizing: content-box;"></canvas>
         </div>
-        <div class="qr-url-box" style="background: var(--bg-surface-elevated); padding: 10px 12px; border-radius: 6px; font-family: monospace; font-size: 13px; color: var(--accent-primary); text-align: center; word-break: break-all; margin-bottom: 14px; border: 1px solid var(--border-color);">
-          http://10.120.106.23:8080/index.html
-        </div>
+        <div id="qrAndroidUrlBox" class="qr-url-box" style="background: var(--bg-surface-elevated); padding: 10px 12px; border-radius: 6px; font-family: monospace; font-size: 13px; color: var(--accent-primary); text-align: center; word-break: break-all; margin-bottom: 14px; border: 1px solid var(--border-color);"></div>
         <ol style="margin-left: 20px; font-size: 12px; color: var(--text-secondary); line-height: 1.6;">
           <li>Buka tautan di <b>Chrome / Edge</b> di Android.</li>
           <li>Tekan menu browser (<b>⋮</b>) -> <b>"Tambahkan ke Layar Utama"</b> atau <b>"Install App"</b>.</li>
           <li>Mashimurelay terpasang penuh di Android dan dapat digunakan langsung secara offline!</li>
         </ol>
-        <div style="margin: 14px 0 6px 0; border-top: 1px solid var(--border-color); padding-top: 14px; text-align: center;">
-          <a href="https://github.com/maulana-mash/Mashimurelay.web/raw/main/assets/Mashimurelay.apk" download="Mashimurelay.apk" class="btn btn-primary" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; text-decoration: none; padding: 10px 16px; font-weight: 700; font-size: 13px;">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-            Unduh File APK Android (~21 MB)
-          </a>
-          <span style="display: block; margin-top: 6px; font-size: 11px; color: var(--text-muted);">
-            Atau salin berkas APK langsung ke HP untuk instalasi mandiri (*sideload*).
-          </span>
-        </div>
       </div>
     </div>
   </div>
+  <!-- END:modalQr -->
 
   <!-- Modal Konfirmasi Keluar / Unsaved Changes Guard -->
   <div id="modalUnsavedChanges" class="modal-overlay modal-unsaved-overlay" style="display: none; z-index: 100000;">
@@ -1849,9 +1839,7 @@
         });
       }
     } else if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(regs => {
-        for (const reg of regs) reg.update();
-      });
+      navigator.serviceWorker.register('./sw.js').then(reg => reg.update()).catch(() => {});
     }
   </script>
 </body>

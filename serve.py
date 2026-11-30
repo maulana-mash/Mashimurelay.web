@@ -1,21 +1,24 @@
 import http.server
-import socketserver
 import webbrowser
 import os
 import sys
 import socket
 
 PORT = 8080
-DIRECTORY = os.path.dirname(os.path.abspath(__file__))
+DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'public')
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=DIRECTORY, **kwargs)
 
+    def list_directory(self, path):
+        self.send_error(403, "Directory listing is disabled")
+        return None
+
     def do_GET(self):
         lower_path = self.path.lower()
         # Hard-block direct audio file requests to prevent IDM interception
-        if lower_path.endswith('.mp3') or lower_path.endswith('.wav') or lower_path.endswith('.ogg') or '/assets/sounds/' in lower_path:
+        if lower_path.endswith('.mp3') or lower_path.endswith('.wav') or lower_path.endswith('.ogg'):
             self.send_response(204)
             self.send_header("Content-Type", "text/plain")
             self.send_header("Content-Length", "0")
@@ -27,7 +30,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_HEAD(self):
         lower_path = self.path.lower()
         # Hard-block direct audio file requests to prevent IDM interception
-        if lower_path.endswith('.mp3') or lower_path.endswith('.wav') or lower_path.endswith('.ogg') or '/assets/sounds/' in lower_path:
+        if lower_path.endswith('.mp3') or lower_path.endswith('.wav') or lower_path.endswith('.ogg'):
             self.send_response(204)
             self.send_header("Content-Type", "text/plain")
             self.send_header("Content-Length", "0")
@@ -67,6 +70,10 @@ def get_lan_ip():
             return "127.0.0.1"
 
 if __name__ == '__main__':
+    if not os.path.isfile(os.path.join(DIRECTORY, 'index.html')):
+        print("[ERROR] Folder 'public/' belum di-build. Jalankan 'npm run build' terlebih dahulu.")
+        sys.exit(1)
+
     port = find_free_port(PORT)
     lan_ip = get_lan_ip()
     local_url = f"http://localhost:{port}/index.html"
@@ -97,8 +104,9 @@ if __name__ == '__main__':
     print("Tekan Ctrl+C untuk menghentikan server.")
     print("=" * 68)
 
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("0.0.0.0", port), Handler) as httpd:
+    http.server.ThreadingHTTPServer.allow_reuse_address = True
+    http.server.ThreadingHTTPServer.daemon_threads = True
+    with http.server.ThreadingHTTPServer(("0.0.0.0", port), Handler) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

@@ -1919,6 +1919,7 @@ class MashimurelayCanvas {
 
   // Simulation handling
   startSimulation() {
+    if (this.isSimulating) return;
     if (this.options.onDismissContextMenu) {
       this.options.onDismissContextMenu();
     }
@@ -1956,7 +1957,6 @@ class MashimurelayCanvas {
     };
 
     this.simAnimFrame = requestAnimationFrame(tick);
-    this.render();
     if (this.options.onSimulationStateChange) {
       this.options.onSimulationStateChange('RUNNING');
     }
@@ -3149,26 +3149,14 @@ function parseLegacyCircuitTxt(rawInput) {
   };
 
   let maxId = 0;
+  const connectorLines = [];
   for (const line of lines) {
     const parts = line.split('@');
     const type = parts[0];
     if (type === '-1') continue;
 
     if (type === 'Connector') {
-      const id = ++maxId;
-      circuit.data.push({
-        id: id,
-        type: 'Connector',
-        idElementNode1: parseInt(parts[3]),
-        idNode1: Math.max(0, parseInt(parts[1]) - 1),
-        idElementNode2: parseInt(parts[4]),
-        idNode2: Math.max(0, parseInt(parts[2]) - 1),
-        margins: {
-          start: parseFloat(parts[5]) || 0,
-          center: parseFloat(parts[6]) || 0,
-          end: parseFloat(parts[7]) || 0
-        }
-      });
+      connectorLines.push(parts);
     } else {
       const id = parseInt(parts[1]);
       if (id > maxId) maxId = id;
@@ -3224,6 +3212,23 @@ function parseLegacyCircuitTxt(rawInput) {
         tagVisibility: true
       });
     }
+  }
+
+  for (const parts of connectorLines) {
+    const id = ++maxId;
+    circuit.data.push({
+      id: id,
+      type: 'Connector',
+      idElementNode1: parseInt(parts[3]),
+      idNode1: Math.max(0, parseInt(parts[1]) - 1),
+      idElementNode2: parseInt(parts[4]),
+      idNode2: Math.max(0, parseInt(parts[2]) - 1),
+      margins: {
+        start: parseFloat(parts[5]) || 0,
+        center: parseFloat(parts[6]) || 0,
+        end: parseFloat(parts[7]) || 0
+      }
+    });
   }
 
   return circuit;
@@ -3312,6 +3317,8 @@ function exportCircuitToLegacyTxt(circuit, asBase64 = true) {
   const lines = [];
   lines.push(`-1@${totalItems}@${maxId + 1}@0.5@0.0@200.0@0.0@0.5@200.0@0.0@0.0@1.0`);
 
+  const sanitizeTxtField = (val) => String(val || '').replace(/[@\r\n]+/g, ' ').trim();
+
   elements.forEach(el => {
     let legacyType = REVERSE_LEGACY_MAP[el.svgData];
     if (!legacyType) {
@@ -3319,13 +3326,14 @@ function exportCircuitToLegacyTxt(circuit, asBase64 = true) {
     }
     let tagPrefix = '';
     let tagNum = '';
-    if (el.tag) {
-      const match = el.tag.match(/^([A-Za-z_\-]+)(\d*)$/);
+    const cleanTag = sanitizeTxtField(el.tag);
+    if (cleanTag) {
+      const match = cleanTag.match(/^([A-Za-z_\-]+)(\d*)$/);
       if (match) {
         tagPrefix = match[1];
         tagNum = match[2];
       } else {
-        tagPrefix = el.tag;
+        tagPrefix = cleanTag;
       }
     }
 
@@ -3337,7 +3345,7 @@ function exportCircuitToLegacyTxt(circuit, asBase64 = true) {
 
     const x = Math.round(el.position.x);
     const y = Math.round(el.position.y);
-    const comment = el.comment || '';
+    const comment = sanitizeTxtField(el.comment);
     const rot = el.rotation || 0;
     const vTimeOn = (el.valueTimeOn !== undefined && el.valueTimeOn !== null && !isNaN(el.valueTimeOn))
       ? el.valueTimeOn

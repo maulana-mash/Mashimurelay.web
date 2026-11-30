@@ -4,14 +4,18 @@
  */
 
 function escapeHtml(str) {
-  if (typeof str !== 'string') return String(str || '');
-  return str.replace(/[&<>"']/g, m => ({
+  if (str === null || str === undefined) return '';
+  return String(str).replace(/[&<>"']/g, m => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
     "'": '&#039;'
   })[m]);
+}
+
+if (typeof globalThis !== 'undefined') {
+  globalThis.escapeHtml = escapeHtml;
 }
 
 class ReviewTabManager {
@@ -49,7 +53,6 @@ class ReviewTabManager {
     this.reviewModeBanner = document.getElementById('reviewModeBanner');
     this.reviewBannerTitle = document.getElementById('reviewBannerStudentName') || document.getElementById('reviewBannerTitle');
     this.btnBannerExitReview = document.getElementById('btnExitReviewBanner') || document.getElementById('btnBannerExitReview');
-    this.btnOpenShortcutsModal = document.getElementById('btnOpenShortcutsModal');
 
     this.initListeners();
     this.renderTabs();
@@ -83,12 +86,6 @@ class ReviewTabManager {
     if (this.btnBannerExitReview) {
       this.btnBannerExitReview.addEventListener('click', () => {
         this.closeTab(this.activeTabId);
-      });
-    }
-
-    if (this.btnOpenShortcutsModal) {
-      this.btnOpenShortcutsModal.addEventListener('click', () => {
-        this.openShortcutsInstruction();
       });
     }
   }
@@ -344,8 +341,8 @@ class ReviewTabManager {
       if (this.canvas) {
         this.canvas.isReviewMode = true;
         this.canvas.loadCircuit(target.circuit);
-        if (typeof this.canvas.zoomToFit === 'function') {
-          this.canvas.zoomToFit();
+        if (typeof this.canvas.fitToScreen === 'function') {
+          this.canvas.fitToScreen();
         }
       }
       this.resetSimulationAndAlerts();
@@ -466,28 +463,6 @@ class ReviewTabManager {
     }
   }
 
-  openShortcutsInstruction() {
-    const modalInstructions = document.getElementById('modalInstructions');
-    if (!modalInstructions) return;
-
-    if (typeof showModal === 'function') {
-      showModal(modalInstructions);
-    } else {
-      modalInstructions.style.display = 'flex';
-    }
-
-    // Switch to tabShortcuts
-    const tabs = modalInstructions.querySelectorAll('.inst-tab');
-    const sections = modalInstructions.querySelectorAll('.inst-section');
-    tabs.forEach(t => t.classList.remove('active'));
-    sections.forEach(s => s.classList.remove('active'));
-
-    const shortcutTabBtn = modalInstructions.querySelector('.inst-tab[data-tab="tabShortcuts"]');
-    const shortcutSection = document.getElementById('tabShortcuts');
-    if (shortcutTabBtn) shortcutTabBtn.classList.add('active');
-    if (shortcutSection) shortcutSection.classList.add('active');
-  }
-
   renderTabs() {
     if (!this.sheetTabWorkspace) return;
 
@@ -503,11 +478,12 @@ class ReviewTabManager {
       const studentTabs = this.tabs.filter(t => t.type === 'student');
       this.studentSheetTabsContainer.innerHTML = studentTabs.map(tab => {
         const isActive = tab.id === this.activeTabId;
+        const safeId = escapeHtml(tab.id);
         return `
-          <div class="excel-sheet-tab student-sheet-tab ${isActive ? 'active' : ''}" data-tab-id="${tab.id}" title="${escapeHtml(tab.title)}">
+          <div class="excel-sheet-tab student-sheet-tab ${isActive ? 'active' : ''}" data-tab-id="${safeId}" title="${escapeHtml(tab.title)}">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0;"><path d="M22 10v6M2 10l10-5 10 5-10 5z"></path><path d="M6 12v5c3 3 9 3 12 0v-5"></path></svg>
             <span class="sheet-tab-name">${escapeHtml(tab.title)}</span>
-            <span class="sheet-tab-close" data-close-id="${tab.id}" title="Tutup lembar kerja siswa">&times;</span>
+            <span class="sheet-tab-close" data-close-id="${safeId}" title="Tutup lembar kerja siswa">&times;</span>
           </div>
         `;
       }).join('');

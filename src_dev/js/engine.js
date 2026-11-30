@@ -114,8 +114,20 @@ class MashimurelayEngine {
     return mask;
   }
 
+  isValidThreePhaseSet(pU, pV, pW) {
+    if (this.isShortCircuit(pU) || this.isShortCircuit(pV) || this.isShortCircuit(pW)) return false;
+    const phU = pU & VALID_3PH;
+    const phV = pV & VALID_3PH;
+    const phW = pW & VALID_3PH;
+    return this.isSinglePotential(phU) &&
+           this.isSinglePotential(phV) &&
+           this.isSinglePotential(phW) &&
+           (phU | phV | phW) === VALID_3PH;
+  }
+
   isValidPair(potA, potB) {
     if (!potA || !potB) return false;
+    if (this.isShortCircuit(potA) || this.isShortCircuit(potB)) return false;
     const hasL1_A = (potA & Potential.L1) !== 0;
     const hasL2_A = (potA & Potential.L2) !== 0;
     const hasL3_A = (potA & Potential.L3) !== 0;
@@ -166,7 +178,8 @@ class MashimurelayEngine {
     this.fuseBlownElements = validBlownFuses;
 
     // 1. Base Source Potentials
-    const pinPotentials = new Map(); // "elemId:nodeId" -> Potential bitmask
+    const basePinPotentials = new Map(); // "elemId:nodeId" -> unconditional Potential bitmask
+    let pinPotentials = basePinPotentials;
 
     const setPinPot = (elemId, nodeId, pot) => {
       const key = `${elemId}:${nodeId}`;
@@ -234,18 +247,16 @@ class MashimurelayEngine {
       }
     }
 
-    // Fixed-Point Iteration Loop
+    // Fixed-Point Iteration Loop (Phase 1: Instant Convergence -> Phase 2: Advance Timers/Protections Once -> Phase 3: Post-Timer Settle)
     const MAX_SUB_ITER = 12;
-    let converged = false;
-    let iter = 0;
     let shortCircuitDetected = false;
     let earthLeakageDetected = false;
     let shortedNets = [];
     let earthFaultNets = [];
     const newlyBlownFuses = [];
     const newlyTrippedBreakers = [];
-    const conductingDiodes = new Set();
-    const activePowerSupplies = new Set();
+    let conductingDiodes = new Set();
+    let activePowerSupplies = new Set();
 
     const tagStateMap = this.tagStateMap;
     for (const el of elements) {
@@ -283,15 +294,15 @@ class MashimurelayEngine {
     const elementFrames = new Map();
     const wirePotentials = new Map();
 
-    while (!converged && iter < MAX_SUB_ITER) {
-      iter++;
-      converged = true;
-      // Reset fault state on every iteration so blown fuse / tripped breaker clears faults immediately
+    const runPass = (applyTimeDt) => {
+      const isTimedPass = applyTimeDt !== null;
+      const stepDt = isTimedPass ? applyTimeDt : 0;
+      let converged = true;
+      // Reset fault state on every pass so blown fuse / tripped breaker clears faults immediately
       shortCircuitDetected = false;
       earthLeakageDetected = false;
       shortedNets = [];
       earthFaultNets = [];
-      const stepDt = iter === 1 ? dtMs : 0;
 
       // Adjacency Graph of Conductive Edges
       const adj = new Map();
@@ -446,47 +457,55 @@ class MashimurelayEngine {
           const isDelayOffContact = el.svgData.endsWith('DelayOff');
           let effectiveActive = masterActive;
           if (!masterIsTimerCoil && (isDelayOnContact || isDelayOffContact)) {
-            const presetMs = (el.valueTimeOn !== undefined && el.valueTimeOn !== null && Number(el.valueTimeOn) > 0)
-              ? Number(el.valueTimeOn) * 1000
-              : 2000;
             let cTimer = this.contactDelayTimers.get(el.id);
-            if (!cTimer) {
-              cTimer = { elapsedMs: 0, outputState: false };
-              this.contactDelayTimers.set(el.id, cTimer);
-            }
-            if (isDelayOnContact) {
-              if (masterActive) {
-                if (cTimer.elapsedMs < presetMs) {
+            if (!isTimedPass) {
+              effectiveActive = cTimer ? cTimer.outputState : false;
+            } else {
+              const presetMs = (el.valueTimeOn !== undefined && el.valueTimeOn !== null && Number(el.valueTimeOn) > 0)
+                ? Number(el.valueTimeOn) * 1000
+                : 2000;
+              if (!cTimer) {
+                cTimer = { elapsedMs: 0, outputState: false };
+                this.contactDelayTimers.set(el.id, cTimer);
+              }
+              const prevOut = cTimer.outputState;
+              if (isDelayOnContact) {
+                if (masterActive) {
+                  if (cTimer.elapsedMs < presetMs) {
+                    cTimer.elapsedMs += stepDt;
+                    if (cTimer.elapsedMs >= presetMs) {
+                      cTimer.elapsedMs = presetMs;
+                      cTimer.outputState = true;
+                    } else {
+                      cTimer.outputState = false;
+                    }
+                  } else {
+                    cTimer.outputState = true;
+                  }
+                } else {
+                  cTimer.elapsedMs = 0;
+                  cTimer.outputState = false;
+                }
+              } else if (isDelayOffContact) {
+                if (masterActive) {
+                  cTimer.elapsedMs = 0;
+                  cTimer.outputState = true;
+                } else if (cTimer.outputState) {
                   cTimer.elapsedMs += stepDt;
                   if (cTimer.elapsedMs >= presetMs) {
                     cTimer.elapsedMs = presetMs;
-                    cTimer.outputState = true;
-                  } else {
                     cTimer.outputState = false;
                   }
                 } else {
-                  cTimer.outputState = true;
-                }
-              } else {
-                cTimer.elapsedMs = 0;
-                cTimer.outputState = false;
-              }
-            } else if (isDelayOffContact) {
-              if (masterActive) {
-                cTimer.elapsedMs = 0;
-                cTimer.outputState = true;
-              } else if (cTimer.outputState) {
-                cTimer.elapsedMs += stepDt;
-                if (cTimer.elapsedMs >= presetMs) {
-                  cTimer.elapsedMs = presetMs;
+                  cTimer.elapsedMs = 0;
                   cTimer.outputState = false;
                 }
-              } else {
-                cTimer.elapsedMs = 0;
-                cTimer.outputState = false;
               }
+              if (cTimer.outputState !== prevOut) {
+                converged = false;
+              }
+              effectiveActive = cTimer.outputState;
             }
-            effectiveActive = cTimer.outputState;
           }
 
           if (el.svgData.includes('NC') && !el.svgData.includes('NONC')) {
@@ -989,113 +1008,120 @@ class MashimurelayEngine {
           }
 
           const timerType = compDef.timerType || (compDef.info ? compDef.info.timerType : '') || '';
+          const isTimedOrLatch =
+            timerType === 'delayOn' || timerType === 'delayOff' || timerType === 'delayOnOff' ||
+            timerType === 'flash' || timerType === 'latch' ||
+            el.svgData === 'coilDelayOn' || el.svgData === 'coilDelayOff' ||
+            el.svgData === 'coilDelayOnOff' || el.svgData === 'coilFlasher' || el.svgData === 'coilLatch';
           let nextOutput = state.outputState;
 
-          if (timerType === 'delayOn' || el.svgData === 'coilDelayOn') {
-            if (energized) {
-              if (state.elapsedMs < state.presetMs) {
-                state.elapsedMs += stepDt;
-                if (state.elapsedMs >= state.presetMs) {
-                  state.elapsedMs = state.presetMs;
-                  nextOutput = true;
-                  state.isTiming = false;
-                } else {
-                  nextOutput = false;
-                  state.isTiming = true;
-                }
-              } else {
-                nextOutput = true;
-                state.isTiming = false;
-              }
-            } else {
-              state.elapsedMs = 0;
-              state.isTiming = false;
-              nextOutput = false;
-            }
-          } else if (timerType === 'delayOff' || el.svgData === 'coilDelayOff') {
-            if (energized) {
-              state.elapsedMs = 0;
-              state.isTiming = false;
-              nextOutput = true;
-            } else if (state.outputState) {
-              state.elapsedMs += stepDt;
-              if (state.elapsedMs < state.presetMs) {
-                state.isTiming = true;
-                nextOutput = true;
-              } else {
-                state.elapsedMs = state.presetMs;
-                state.isTiming = false;
-                nextOutput = false;
-              }
-            } else {
-              state.elapsedMs = 0;
-              state.isTiming = false;
-              nextOutput = false;
-            }
-          } else if (timerType === 'delayOnOff' || el.svgData === 'coilDelayOnOff') {
-            const pOff = state.presetOffMs || state.presetMs;
-            if (energized) {
-              state.elapsedOffMs = 0;
-              if (state.elapsedMs < state.presetMs) {
-                state.elapsedMs += stepDt;
-                if (state.elapsedMs >= state.presetMs) {
-                  state.elapsedMs = state.presetMs;
-                  nextOutput = true;
-                  state.isTiming = false;
-                } else {
-                  nextOutput = false;
-                  state.isTiming = true;
-                }
-              } else {
-                nextOutput = true;
-                state.isTiming = false;
-              }
-            } else {
-              state.elapsedMs = 0;
-              if (state.outputState) {
-                state.elapsedOffMs = (state.elapsedOffMs || 0) + stepDt;
-                if (state.elapsedOffMs < pOff) {
-                  state.isTiming = true;
-                  nextOutput = true;
-                } else {
-                  state.elapsedOffMs = pOff;
-                  state.isTiming = false;
-                  nextOutput = false;
-                }
-              } else {
-                state.isTiming = false;
-                nextOutput = false;
-              }
-            }
-          } else if (timerType === 'flash' || el.svgData === 'coilFlasher') {
-            if (energized) {
-              const tOn = Math.max(100, (state.presetMs && state.presetMs > 0) ? state.presetMs : 1000);
-              const tOff = Math.max(100, (state.presetOffMs && state.presetOffMs > 0) ? state.presetOffMs : tOn);
-              const tTotal = tOn + tOff;
-              state.presetMs = tOn;
-              state.presetOffMs = tOff;
-
-              state.elapsedMs = (state.elapsedMs + stepDt) % tTotal;
-              state.isTiming = true;
-              nextOutput = state.elapsedMs < tOn;
-            } else {
-              state.elapsedMs = 0;
-              state.isTiming = false;
-              nextOutput = false;
-            }
-          } else if (timerType === 'latch' || el.svgData === 'coilLatch') {
-            state.isTiming = false;
-            if (stepDt > 0 && energized && !state.prevEnergized) {
-              nextOutput = !state.outputState;
-            }
-          } else {
-            // Standard instant coil and solenoid
+          if (!isTimedOrLatch) {
+            // Standard instant coil and solenoid settle immediately on every pass
             state.isTiming = false;
             nextOutput = energized;
-          }
+          } else if (isTimedPass) {
+            if (timerType === 'delayOn' || el.svgData === 'coilDelayOn') {
+              if (energized) {
+                if (state.elapsedMs < state.presetMs) {
+                  state.elapsedMs += stepDt;
+                  if (state.elapsedMs >= state.presetMs) {
+                    state.elapsedMs = state.presetMs;
+                    nextOutput = true;
+                    state.isTiming = false;
+                  } else {
+                    nextOutput = false;
+                    state.isTiming = true;
+                  }
+                } else {
+                  nextOutput = true;
+                  state.isTiming = false;
+                }
+              } else {
+                state.elapsedMs = 0;
+                state.isTiming = false;
+                nextOutput = false;
+              }
+            } else if (timerType === 'delayOff' || el.svgData === 'coilDelayOff') {
+              if (energized) {
+                state.elapsedMs = 0;
+                state.isTiming = false;
+                nextOutput = true;
+              } else if (state.outputState) {
+                state.elapsedMs += stepDt;
+                if (state.elapsedMs < state.presetMs) {
+                  state.isTiming = true;
+                  nextOutput = true;
+                } else {
+                  state.elapsedMs = state.presetMs;
+                  state.isTiming = false;
+                  nextOutput = false;
+                }
+              } else {
+                state.elapsedMs = 0;
+                state.isTiming = false;
+                nextOutput = false;
+              }
+            } else if (timerType === 'delayOnOff' || el.svgData === 'coilDelayOnOff') {
+              const pOff = state.presetOffMs || state.presetMs;
+              if (energized) {
+                state.elapsedOffMs = 0;
+                if (state.elapsedMs < state.presetMs) {
+                  state.elapsedMs += stepDt;
+                  if (state.elapsedMs >= state.presetMs) {
+                    state.elapsedMs = state.presetMs;
+                    nextOutput = true;
+                    state.isTiming = false;
+                  } else {
+                    nextOutput = false;
+                    state.isTiming = true;
+                  }
+                } else {
+                  nextOutput = true;
+                  state.isTiming = false;
+                }
+              } else {
+                state.elapsedMs = 0;
+                if (state.outputState) {
+                  state.elapsedOffMs = (state.elapsedOffMs || 0) + stepDt;
+                  if (state.elapsedOffMs < pOff) {
+                    state.isTiming = true;
+                    nextOutput = true;
+                  } else {
+                    state.elapsedOffMs = pOff;
+                    state.isTiming = false;
+                    nextOutput = false;
+                  }
+                } else {
+                  state.isTiming = false;
+                  nextOutput = false;
+                }
+              }
+            } else if (timerType === 'flash' || el.svgData === 'coilFlasher') {
+              if (energized) {
+                const tOn = Math.max(100, (state.presetMs && state.presetMs > 0) ? state.presetMs : 1000);
+                const tOff = Math.max(100, (state.presetOffMs && state.presetOffMs > 0) ? state.presetOffMs : tOn);
+                const tTotal = tOn + tOff;
+                state.presetMs = tOn;
+                state.presetOffMs = tOff;
 
-          if (stepDt > 0) {
-            state.prevEnergized = energized;
+                state.elapsedMs = (state.elapsedMs + stepDt) % tTotal;
+                state.isTiming = true;
+                nextOutput = state.elapsedMs < tOn;
+              } else {
+                state.elapsedMs = 0;
+                state.isTiming = false;
+                nextOutput = false;
+              }
+            } else if (timerType === 'latch' || el.svgData === 'coilLatch') {
+              state.isTiming = false;
+              if (stepDt > 0 && energized && !state.prevEnergized) {
+                nextOutput = !state.outputState;
+              }
+            }
+
+            if (stepDt > 0) {
+              state.prevEnergized = energized;
+            }
           }
 
           // Frame status:
@@ -1122,7 +1148,7 @@ class MashimurelayEngine {
           const p0 = netResultMap.get(`${el.id}:0`) || Potential.NONE;
           const p1 = netResultMap.get(`${el.id}:1`) || Potential.NONE;
           const p2 = netResultMap.get(`${el.id}:2`) || Potential.NONE;
-          const active = (p0 !== 0 && p1 !== 0 && p2 !== 0 && ((p0 | p1 | p2) & VALID_3PH) === VALID_3PH);
+          const active = this.isValidThreePhaseSet(p0, p1, p2);
           elementFrames.set(el.id, active ? 1 : 0);
           if (el.tag) {
             const tag = el.tag.trim();
@@ -1140,7 +1166,15 @@ class MashimurelayEngine {
           let energized = this.isValidPair(potA, potB) || seriesEnergizedLoads.has(el.id);
 
           if (el.svgData === 'lampBlink') {
-            if (energized) {
+            if (!isTimedPass) {
+              if (energized) {
+                const state = this.timerStates.get(el.id);
+                const isBlinkOn = state ? (state.elapsedMs < state.presetMs) : true;
+                elementFrames.set(el.id, isBlinkOn ? 1 : 0);
+              } else {
+                elementFrames.set(el.id, 0);
+              }
+            } else if (energized) {
               let state = this.timerStates.get(el.id);
               if (!state) {
                 state = { elapsedMs: 0, presetMs: 500 };
@@ -1176,7 +1210,7 @@ class MashimurelayEngine {
             const hasL2_w = (w & Potential.L2) !== 0;
             const hasL3_w = (w & Potential.L3) !== 0;
 
-            const is3Ph = (u !== 0 && v !== 0 && w !== 0 && ((u | v | w) & VALID_3PH) === VALID_3PH);
+            const is3Ph = this.isValidThreePhaseSet(u, v, w);
             const isReverse = (hasL3_u && hasL2_v && hasL1_w) || (hasL1_u && hasL3_v && hasL2_w) || (hasL2_u && hasL1_v && hasL3_w);
 
             let frame = 0;
@@ -1217,8 +1251,8 @@ class MashimurelayEngine {
             const n4 = netResultMap.get(`${el.id}:4`) || Potential.NONE;
             const n5 = netResultMap.get(`${el.id}:5`) || Potential.NONE;
 
-            const is3Ph_set1 = (u1 !== 0 && v1 !== 0 && w1 !== 0 && ((u1 | v1 | w1) & VALID_3PH) === VALID_3PH);
-            const is3Ph_set2 = (n3 !== 0 && n4 !== 0 && n5 !== 0 && ((n3 | n4 | n5) & VALID_3PH) === VALID_3PH);
+            const is3Ph_set1 = this.isValidThreePhaseSet(u1, v1, w1);
+            const is3Ph_set2 = this.isValidThreePhaseSet(n3, n4, n5);
 
             const calcReverse = (aU, aV, aW) => {
               const hasL1_u = (aU & Potential.L1) !== 0;
@@ -1270,6 +1304,23 @@ class MashimurelayEngine {
           }
         }
       }
+      return !converged;
+    };
+
+    const settleInstant = () => {
+      pinPotentials = new Map(basePinPotentials);
+      conductingDiodes = new Set();
+      activePowerSupplies = new Set();
+      let subIter = 0;
+      while (subIter < MAX_SUB_ITER) {
+        subIter++;
+        if (!runPass(null)) break;
+      }
+    };
+
+    settleInstant();
+    if (runPass(dtMs)) {
+      settleInstant();
     }
 
     const isDcOverheat = shortedNets.some(n => n.isDcOverheat);

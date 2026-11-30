@@ -176,6 +176,17 @@
     if (transitionFired) return;
     transitionFired = true;
     fin();
+    window.removeEventListener('pointerdown', unlockAudio);
+    window.removeEventListener('keydown', unlockAudio);
+    window.removeEventListener('keydown', onEscKey);
+    window.removeEventListener('pointerdown', onSkipPointer);
+    window.removeEventListener('resize', onResize);
+    if (ac) {
+      try { ac.close(); } catch (e) {}
+      ac = null;
+      mg = null;
+      nb = null;
+    }
     const els = getElements();
     if (els.screen) {
       els.screen.classList.add('fade-out');
@@ -228,22 +239,28 @@
   }
 
   // Quick skip on Escape key or on click during the 1.2s hold duration
-  window.addEventListener('keydown', e => {
+  function onEscKey(e) {
     if (e.key === 'Escape' && !transitionFired) {
       finishAndOpenWorkspace();
     }
-  });
-  window.addEventListener('pointerdown', e => {
+  }
+  function onSkipPointer(e) {
     const els = getElements();
     if (els.screen && els.screen.contains(e.target) && motionCompleted && !transitionFired) {
       finishAndOpenWorkspace();
     }
-  });
+  }
+  function onResize() {
+    fit();
+    rs();
+  }
+  window.addEventListener('keydown', onEscKey);
+  window.addEventListener('pointerdown', onSkipPointer);
 
   function start() {
     fit();
     rs();
-    window.addEventListener('resize', () => { fit(); rs(); });
+    window.addEventListener('resize', onResize);
     getAudioContext();
     run();
   }

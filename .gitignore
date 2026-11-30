@@ -16,6 +16,9 @@ Thumbs.db
 # Logs
 *.log
 
-# Release Output
+# Build & Runtime Output
+dist/
+public/
+runtime/
 Release_Output/
 *.zip
